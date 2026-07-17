@@ -36,7 +36,8 @@ private slots:
     void OnLoadResult(QString result);
     void OnPlayButtonClicked();
     void OnStopButtonClicked();
-    void OnPlaybackBarDragged(std::chrono::microseconds new_time);
+    void OnPlaybackBarDragged(std::chrono::microseconds current,
+                              std::chrono::microseconds song_length);
     void OnPlaybackBarReleased();
     void OnSpeedSliderUpdated(int value);
     void OnStateChanged(AudioOutputWorker::PlaybackState state);

@@ -161,7 +161,7 @@ void PlaybackBarWidget::mouseMoveEvent(QMouseEvent* e)
     }
 
     update();
-    emit PlaybackBarWidget::Dragged(m_current_time);
+    emit PlaybackBarWidget::Dragged(m_current_time, m_song_length);
 }
 
 void PlaybackBarWidget::mouseReleaseEvent(QMouseEvent*)

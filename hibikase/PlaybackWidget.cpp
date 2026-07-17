@@ -13,6 +13,14 @@ static double ConvertSpeed(int speed)
     return 1 / (static_cast<double>(speed) * 0.1);
 }
 
+static QString FormatTime(std::chrono::microseconds time)
+{
+    long long val = time.count() / 1000;
+    return QStringLiteral("%1:%2:%3").arg(val / 60000,     2, 10, QChar('0'))
+                                     .arg(val / 1000 % 60, 2, 10, QChar('0'))
+                                     .arg(val / 10 % 100,  2, 10, QChar('0'));
+}
+
 PlaybackWidget::PlaybackWidget(QWidget* parent) : QWidget(parent)
 {
     m_play_button = new QPushButton(this);
@@ -142,11 +150,16 @@ void PlaybackWidget::OnStopButtonClicked()
         QMetaObject::invokeMethod(m_worker, "Stop");
 }
 
-void PlaybackWidget::OnPlaybackBarDragged(std::chrono::microseconds value)
+void PlaybackWidget::OnPlaybackBarDragged(std::chrono::microseconds current,
+                                          std::chrono::microseconds song_length)
 {
-    // Update karaoke text but not audio when dragging slider
+    if (!m_worker)
+        return;
+
+    // Update time label and lyrics editor but not audio when dragging slider
     // (It would also be possible to update audio, but you may not like the sound)
-    emit TimeUpdated(std::chrono::duration_cast<std::chrono::milliseconds>(value));
+    m_time_label->setText(QStringLiteral("%1 / %2").arg(FormatTime(current), FormatTime(song_length)));
+    emit TimeUpdated(std::chrono::duration_cast<std::chrono::milliseconds>(current));
 }
 
 void PlaybackWidget::OnPlaybackBarReleased()
@@ -194,37 +207,19 @@ void PlaybackWidget::OnStateChanged(AudioOutputWorker::PlaybackState state)
         UpdateTime(std::chrono::microseconds(0), std::chrono::microseconds(0));
 }
 
-static QString formatTime(std::chrono::microseconds time)
-{
-    long long val = time.count() / 1000;
-    return QStringLiteral("%1:%2:%3").arg(val / 60000,     2, 10, QChar('0'))
-                                     .arg(val / 1000 % 60, 2, 10, QChar('0'))
-                                     .arg(val / 10 % 100,  2, 10, QChar('0'));
-}
-
 void PlaybackWidget::UpdateTime(std::chrono::microseconds current, std::chrono::microseconds length)
 {
-    QString text;
     // When we request to delete the worker, it doesn't happen immediately;
     // if it triggers time updates in that period we want to ignore them.
-    if (m_worker && current.count() >= 0)
-    {
-        text = QStringLiteral("%1 / %2").arg(formatTime(current), formatTime(length));
-        // Don't fight the user when they are dragging the slider
-        if (!m_playback_bar->IsBeingDragged())
-        {
-            m_playback_bar->Update(current, length);
-        }
-    }
-    else
-    {
-        m_playback_bar->Update(current, length);
-    }
-    m_time_label->setText(text);
+    if (!m_worker)
+        return;
 
-    // Slider issues time signals itself when being dragged (ignore audio's time signals)
-    if (!m_playback_bar->IsBeingDragged())
-    {
-        emit TimeUpdated(std::chrono::duration_cast<std::chrono::milliseconds>(current));
-    }
+    // Don't fight the user when they are dragging the slider.
+    if (m_playback_bar->IsBeingDragged())
+        return;
+
+    m_time_label->setText(QStringLiteral("%1 / %2").arg(FormatTime(current), FormatTime(length)));
+    m_playback_bar->Update(current, length);
+
+    emit TimeUpdated(std::chrono::duration_cast<std::chrono::milliseconds>(current));
 }

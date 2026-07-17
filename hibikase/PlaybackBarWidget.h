@@ -25,7 +25,7 @@ public:
     void Update(Microseconds current_time, Microseconds song_length);
 
 signals:
-    void Dragged(Microseconds new_time);
+    void Dragged(Microseconds current, Microseconds song_length);
     void DragEnd();
 
 public slots:
