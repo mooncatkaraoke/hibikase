@@ -28,6 +28,9 @@ MainWindow::MainWindow(QWidget* parent) :
 {
     ui->setupUi(this);
 
+    // Ensure mainLyrics keyboard shortcuts are registered
+    ui->mainLyrics->AddActionsToMenu(ui->menuEdit);
+
     connect(ui->menuEdit, &QMenu::aboutToShow, [this]() {
         ui->menuEdit->clear();
         ui->mainLyrics->AddActionsToMenu(ui->menuEdit);

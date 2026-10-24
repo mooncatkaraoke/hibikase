@@ -51,6 +51,7 @@ public:
     static const QKeySequence PREVIOUS_LINE;
     static const QKeySequence NEXT_LINE;
     static const QKeySequence TOGGLE_SYLLABLE;
+    static const QKeySequence SPLIT_OR_JOIN_LINES;
 
     enum class Mode
     {
@@ -99,6 +100,7 @@ private slots:
 
     void GoToPosition(QPoint pos);
 
+    void SplitOrJoinLines();
     void Syllabify(const QString& language_code);
     void SyllabifySynthV(const QString& language_code);
     void AddSpacesBetweenWords();

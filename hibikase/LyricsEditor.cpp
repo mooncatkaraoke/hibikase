@@ -41,6 +41,7 @@ const QKeySequence LyricsEditor::TOGGLE_SYLLABLE = Qt::Key_Space | Qt::MetaModif
 #else
 const QKeySequence LyricsEditor::TOGGLE_SYLLABLE = Qt::Key_Space | Qt::ControlModifier;
 #endif
+const QKeySequence LyricsEditor::SPLIT_OR_JOIN_LINES = Qt::Key_D | Qt::ControlModifier;
 
 static QFont WithPointSize(QFont font, qreal size)
 {
@@ -368,8 +369,11 @@ void LyricsEditor::OnLinesChanged(int line_position, int lines_removed, int line
             current_position += lines[i]->GetText().size() + sizeof('\n');
         }
 
-        if (current_position != end_position)
+        if (current_position != end_position || lines_removed != lines_added)
         {
+            // If the character count changed, we need to run AddToPosition and Relayout.
+            // If the line count changed, we need to run Relayout. AddToPosition indirectly
+            // calls Relayout, so we just call AddToPosition in both cases.
             const int position_diff = current_position - end_position;
             for (size_t i = line_position + lines_added; i < m_line_timing_decorations.size(); ++i)
                 m_line_timing_decorations[i]->AddToPosition(position_diff);
@@ -469,6 +473,9 @@ void LyricsEditor::AddLyricsActionsToMenu(QMenu* menu, QPlainTextEdit* text_edit
     const bool has_selection = text_edit->textCursor().hasSelection();
 
     menu->addSeparator();
+
+    menu->addAction(QStringLiteral("Divide/Join Lines"), this,
+                    SLOT(SplitOrJoinLines()))->setShortcut(SPLIT_OR_JOIN_LINES);
 
     QMenu* syllabify = menu->addMenu(QStringLiteral("Syllabify"));
     syllabify->setEnabled(has_selection);
@@ -622,6 +629,113 @@ void LyricsEditor::ApplyLineTransformation(bool split_syllables_at_start_and_end
 
     return ApplyLineTransformation(start_position, end_position,
                                    split_syllables_at_start_and_end, std::move(f));
+}
+
+void LyricsEditor::SplitOrJoinLines()
+{
+    constexpr bool add_or_remove_space = true;
+
+    const auto should_add_space = [](const KaraokeData::Line& first_line, const KaraokeData::Line& second_line) {
+        const QString first_text = first_line.GetText();
+        const QString second_text = second_line.GetText();
+        return !first_text.isEmpty() && !first_text.back().isSpace() &&
+               !second_text.isEmpty() && !first_text.front().isSpace();
+    };
+
+    QTextCursor cursor = GetActiveTextEdit()->textCursor();
+    int cursor_position = cursor.position();
+    KaraokeData::SongPosition position = ToSongPosition(cursor_position, m_mode);
+
+    QVector<KaraokeData::Line*> lines = m_song_ref->GetLines();
+    if (position.line >= lines.size())
+        return;
+
+    const KaraokeData::Line* line = lines[position.line];
+    if (add_or_remove_space)
+    {
+        const QString text = line->GetText();
+        if (position.position_in_line < text.size() && text.at(position.position_in_line).isSpace())
+        {
+            // If cursor is right before a space, the user probably meant to split after the space
+            position.position_in_line++;
+            cursor_position++;
+        }
+    }
+
+    KaraokeData::ReadOnlyLine first_half;
+    KaraokeData::ReadOnlyLine second_half;
+    bool syllable_boundary_at_split_point;
+    line->Split(position.position_in_line, &first_half, &second_half,
+                &syllable_boundary_at_split_point);
+
+    if (first_half.m_syllables.empty() && first_half.m_prefix.isEmpty())
+    {
+        // Join with previous line
+        if (position.line == 0)
+            return;
+
+        KaraokeData::Line* previous_line = lines[position.line - 1];
+        const QVector<KaraokeData::Syllable*> previous_syllables = previous_line->GetSyllables();
+        if (add_or_remove_space && should_add_space(*previous_line, second_half))
+        {
+            if (previous_syllables.isEmpty())
+                previous_line->SetPrefix(previous_line->GetPrefix() + ' ');
+            else
+                previous_syllables.back()->SetText(previous_syllables.back()->GetText() + ' ');
+            cursor_position++;
+        }
+
+        KaraokeData::ReadOnlyLine joined_line;
+        previous_line->Join(second_half, !previous_syllables.empty(), &joined_line);
+        const QVector<const KaraokeData::Line*> new_lines{&joined_line};
+        m_song_ref->ReplaceLines(position.line - 1, 2, new_lines);
+
+        // A newline character was removed before the cursor, so move the cursor one step back
+        cursor_position--;
+
+    }
+    else if (second_half.m_syllables.empty() && second_half.m_prefix.isEmpty())
+    {
+        // Join with next line
+        if (position.line >= lines.size() - 1)
+            return;
+
+        KaraokeData::Line* next_line = lines[position.line + 1];
+        if (add_or_remove_space && should_add_space(first_half, *next_line))
+        {
+            if (first_half.m_syllables.empty())
+                first_half.m_prefix += ' ';
+            else
+                first_half.m_syllables[first_half.m_syllables.size() - 1]->m_text += ' ';
+            cursor_position++;
+        }
+
+        KaraokeData::ReadOnlyLine joined_line;
+        first_half.Join(*next_line, !first_half.m_syllables.empty(), &joined_line);
+        const QVector<const KaraokeData::Line*> new_lines{&joined_line};
+        m_song_ref->ReplaceLines(position.line, 2, new_lines);
+    }
+    else
+    {
+        // Split line into two
+        if (add_or_remove_space)
+        {
+            const QString first_half_text = first_half.GetText();
+            if (!first_half_text.isEmpty() && first_half_text.back().isSpace())
+            {
+                if (first_half.m_syllables.empty())
+                    first_half.m_prefix.chop(1);
+                else
+                    first_half.m_syllables[first_half.m_syllables.size() - 1]->m_text.chop(1);
+                cursor_position--;
+            }
+        }
+        const QVector<const KaraokeData::Line*> new_lines{&first_half, &second_half};
+        m_song_ref->ReplaceLines(position.line, 1, new_lines);
+    }
+
+    cursor.setPosition(cursor_position);
+    GetActiveTextEdit()->setTextCursor(cursor);
 }
 
 void LyricsEditor::Syllabify(const QString& language_code)
