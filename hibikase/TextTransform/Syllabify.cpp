@@ -11,7 +11,6 @@
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QString>
-#include <QStringRef>
 #include <QTextStream>
 #include <QVector>
 
@@ -41,7 +40,11 @@ void Syllabifier::BuildPatterns(const QString& language_code)
         return;
 
     QTextStream in(&file);
-    in.setCodec("UTF-8");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    in.setEncoding(QStringConverter::Utf8);
+#else
+    in.setCodec(QTextCodec::codecForName("UTF-8"));
+#endif
     while (!in.atEnd())
         BuildPattern(in.readLine().normalized(NORMALIZATION_FORM));
 
@@ -111,7 +114,7 @@ void Syllabifier::BuildPattern(const QString& line, int i)
     }
 
     m_patterns.back().insert(key, value);
-    m_max_pattern_size.back() = std::max(m_max_pattern_size.back(), key.size());
+    m_max_pattern_size.back() = std::max<qsizetype>(m_max_pattern_size.back(), key.size());
 }
 
 static bool IsHighSurrogate(const QString& text, int i)
@@ -230,7 +233,7 @@ static void SyllabifyWordSimple(QVector<int>* split_points, const QString& text,
     }
 }
 
-QString Syllabifier::ApplyPatterns(QStringRef word, int level) const
+QString Syllabifier::ApplyPatterns(QString word, int level) const
 {
     const QString wrapped_word = QChar('.') + word + QChar('.');
     QString splits(word.size() - 1, QChar('0'));
@@ -326,14 +329,14 @@ void Syllabifier::SyllabifyWord(QVector<int>* split_points, const QString& text,
             i += size;
         }
 
-        const QString normalized_word = m_locale.toLower(word).normalized(NORMALIZATION_FORM);
+        QString normalized_word = m_locale.toLower(word).normalized(NORMALIZATION_FORM);
         if (index_mapping.size() != normalized_word.size())
         {
             QMessageBox::critical(nullptr, QStringLiteral("Error"),
                                   QStringLiteral("Unexpected normalization length in word \"%1\"").arg(word));
         }
 
-        const QString splits = ApplyPatterns(QStringRef(&normalized_word));
+        const QString splits = ApplyPatterns(std::move(normalized_word));
         for (int i = 0; i < splits.size(); ++i)
         {
             if (splits[i].unicode() % 2 == 1)

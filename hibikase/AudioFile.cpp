@@ -78,11 +78,15 @@ QString AudioFile::Load(QByteArray bytes)
         return "Unsupported format (not MP3 or FLAC)";
     }
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    format.setSampleFormat(QAudioFormat::SampleFormat::Int16);
+#else
     format.setCodec("audio/pcm");
     format.setSampleSize(16);
     format.setSampleType(QAudioFormat::SampleType::SignedInt);
     // QAudioFormat endianness is default-initialised to the platform one, so
     // we don't need to set it or convert the endianness ourselves!
+#endif
 
     bytes = QByteArray((const char*)frames, frames_count * format.bytesPerFrame());
 
@@ -101,7 +105,9 @@ QString AudioFile::Load(QByteArray bytes)
     m_type = type;
 
     qInfo() << "PCM data is"
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
         << m_pcm_format.sampleSize() << "bit"
+#endif
         << m_pcm_format.channelCount() << "channel"
         << m_pcm_format.sampleRate() << "Hz,"
         << frames_count << "frames";

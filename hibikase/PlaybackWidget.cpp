@@ -47,7 +47,11 @@ PlaybackWidget::PlaybackWidget(QWidget* parent) : QWidget(parent)
     QVBoxLayout* main_layout = new QVBoxLayout();
     QHBoxLayout* first_row = new QHBoxLayout();
     QHBoxLayout* second_row = new QHBoxLayout();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    main_layout->setContentsMargins(0, 0, 0, 0);
+#else
     main_layout->setMargin(0);
+#endif
 
     first_row->addWidget(m_time_label);
     first_row->addWidget(m_playback_bar);

@@ -13,6 +13,10 @@
 #include <QTextStream>
 #include <QVector>
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QRegularExpression>
+#endif
+
 #include "Settings.h"
 #include "KaraokeData/Song.h"
 #include "KaraokeData/SoramimiSong.h"
@@ -208,11 +212,11 @@ void SoramimiLine::Deserialize()
             m_raw_content[i + 6] == ':' && m_raw_content[i + 9] == ']')
         {
             bool minutesOk;
-            const int minutes = QStringRef(&m_raw_content, i + 1, 2).toInt(&minutesOk, 10);
+            const int minutes = m_raw_content.mid(i + 1, 2).toInt(&minutesOk, 10);
             bool secondsOk;
-            const int seconds = QStringRef(&m_raw_content, i + 4, 2).toInt(&secondsOk, 10);
+            const int seconds = m_raw_content.mid(i + 4, 2).toInt(&secondsOk, 10);
             bool centisecondsOk;
-            const int centiseconds = QStringRef(&m_raw_content, i + 7, 2).toInt(&centisecondsOk, 10);
+            const int centiseconds = m_raw_content.mid(i + 7, 2).toInt(&centisecondsOk, 10);
 
             // Seconds are not supposed to be higher than 59. This implementation
             // treats a timecode like [00:76:02] as [01:16:02], which seems to be
@@ -273,7 +277,7 @@ void SoramimiLine::CalculateStartAndEnd()
 void SoramimiLine::AddSyllable(int start, int end,
                                Centiseconds start_time, Centiseconds end_time)
 {
-    const QStringRef text(&m_raw_content, start, end - start);
+    const QString text = m_raw_content.mid(start, end - start);
     const bool empty = text.count(' ') == text.size();
     if (empty)
     {
@@ -283,8 +287,7 @@ void SoramimiLine::AddSyllable(int start, int end,
     else
     {
         m_raw_syllable_positions.push_back(start);
-        m_syllables.emplace_back(std::make_unique<SoramimiSyllable>(
-                                 text.toString(), start_time, end_time));
+        m_syllables.emplace_back(std::make_unique<SoramimiSyllable>(text, start_time, end_time));
         connect(m_syllables.back().get(), &SoramimiSyllable::Changed, this, [this] {
             const int old_raw_length = m_raw_content.size();
 
@@ -317,10 +320,16 @@ QString SoramimiLine::SerializeNumber(int number, int digits)
 
 SoramimiSong::SoramimiSong(const QByteArray& data)
 {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const QString decoded = Settings::GetLoadCodec(data).decode(data);
+    for (const QString& line : decoded.split(QRegularExpression(QStringLiteral("\n|\r\n|\r"))))
+        m_lines.push_back(SetUpLine(std::make_unique<SoramimiLine>(line)));
+#else
     QTextStream stream(data);
     stream.setCodec(Settings::GetLoadCodec(data));
     while (!stream.atEnd())
         m_lines.push_back(SetUpLine(std::make_unique<SoramimiLine>(stream.readLine())));
+#endif
 }
 
 SoramimiSong::SoramimiSong(const QVector<const Line*>& lines)
@@ -357,7 +366,11 @@ QString SoramimiSong::GetRaw() const
 
 QByteArray SoramimiSong::GetRawBytes() const
 {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return Settings::GetSaveCodec().encode(GetRaw());
+#else
     return Settings::GetSaveCodec()->fromUnicode(GetRaw());
+#endif
 }
 
 QVector<Line*> SoramimiSong::GetLines()
@@ -401,7 +414,7 @@ void SoramimiSong::ReplaceLines(int start_line, int lines_to_remove,
             old_raw_length += m_lines[i]->GetRaw().size();
     }
 
-    const int replace_end = std::min(lines_to_remove, replace_with.size());
+    const int replace_end = std::min<qsizetype>(lines_to_remove, replace_with.size());
     auto replace_it = m_lines.begin() + start_line;
     int i = 0;
     for (; i < replace_end; ++i)
@@ -507,7 +520,7 @@ int SoramimiSong::PositionToRaw(SongPosition position) const
             line_position + m_lines[position.line]->PositionToRaw(position.position_in_line);
 }
 
-void SoramimiSong::UpdateRawText(int position, int chars_to_remove, QStringRef replace_with)
+void SoramimiSong::UpdateRawText(int position, int chars_to_remove, QString replace_with)
 {
     const SongPosition start = RawPositionFromRaw(position);
     const SongPosition end = RawPositionFromRaw(position + chars_to_remove);
@@ -516,7 +529,7 @@ void SoramimiSong::UpdateRawText(int position, int chars_to_remove, QStringRef r
     for (int i = start.line; i <= end.line && i < m_lines.size(); ++i)
         old_raw_length += m_lines[i]->GetRaw().size();
 
-    const QVector<QStringRef> new_lines = replace_with.split("\n");
+    const auto new_lines = replace_with.split("\n");
 
     int lines_added_at_end = 0;
     while (end.line >= m_lines.size())
@@ -526,9 +539,9 @@ void SoramimiSong::UpdateRawText(int position, int chars_to_remove, QStringRef r
     }
 
     const QString first_line = m_lines[start.line]->GetRaw();
-    const QStringRef before = first_line.leftRef(start.position_in_line);
+    const QString before = first_line.left(start.position_in_line);
     const QString last_line = m_lines[end.line]->GetRaw();
-    const QStringRef after = last_line.rightRef(last_line.size() - end.position_in_line);
+    const QString after = last_line.right(last_line.size() - end.position_in_line);
 
     const int second_line = std::min<int>(start.line + 1, m_lines.size());
     const int old_lines_count = end.line - start.line + 1;
@@ -547,7 +560,7 @@ void SoramimiSong::UpdateRawText(int position, int chars_to_remove, QStringRef r
         {
             ++it;
             line_to_insert = SetUpLine(std::make_unique<SoramimiLine>(
-                                       it != new_lines.end() ? it->toString() : QString()));
+                                       it != new_lines.end() ? *it : QString()));
         }
 
         m_lines.insert(replace_it, std::make_move_iterator(lines_to_insert.begin()),
@@ -564,7 +577,7 @@ void SoramimiSong::UpdateRawText(int position, int chars_to_remove, QStringRef r
     {
         m_lines[start.line]->SetRaw(before + new_lines.front());
         for (int i = 1 + lines_to_skip; i < new_lines.size() - 1; ++i)
-            m_lines[start.line + i]->SetRaw(new_lines[i].toString());
+            m_lines[start.line + i]->SetRaw(new_lines[i]);
         m_lines[start.line + new_lines.size() - 1]->SetRaw(new_lines.back() + after);
     }
     m_updates_disabled = false;

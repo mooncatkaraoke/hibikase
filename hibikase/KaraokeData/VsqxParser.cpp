@@ -13,6 +13,10 @@
 #include "KaraokeData/TempoMap.h"
 #include "KaraokeData/VsqxParser.h"
 
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#define QStringView QStringRef
+#endif
+
 namespace KaraokeData
 {
 
@@ -50,7 +54,7 @@ std::unique_ptr<Song> ParseVsqx(const QByteArray& data)
 
     while (reader.readNextStartElement())
     {
-        QStringRef name1 = reader.name();
+        QStringView name1 = reader.name();
         if (name1 == QStringLiteral("masterTrack"))
         {
             int resolution = 0;
@@ -59,7 +63,7 @@ std::unique_ptr<Song> ParseVsqx(const QByteArray& data)
 
             while (reader.readNextStartElement())
             {
-                QStringRef name2 = reader.name();
+                QStringView name2 = reader.name();
                 if (name2 == QStringLiteral("resolution"))
                 {
                     resolution = reader.readElementText().toInt();
@@ -121,7 +125,7 @@ std::unique_ptr<Song> ParseVsqx(const QByteArray& data)
 
                     while (reader.readNextStartElement())
                     {
-                        QStringRef name2 = reader.name();
+                        QStringView name2 = reader.name();
                         if (name2 == posTickName)
                         {
                             part_start_ticks = reader.readElementText().toInt();
@@ -134,7 +138,7 @@ std::unique_ptr<Song> ParseVsqx(const QByteArray& data)
 
                             while (reader.readNextStartElement())
                             {
-                                QStringRef name3 = reader.name();
+                                QStringView name3 = reader.name();
                                 if (name3 == posTickName)
                                     position_ticks = part_start_ticks + reader.readElementText().toInt();
                                 else if (name3 == durTickName)

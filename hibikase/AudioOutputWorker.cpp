@@ -3,6 +3,7 @@
 #include "AudioOutputWorker.h"
 
 #include <algorithm>
+#include <chrono>
 #include <limits>
 #include <type_traits>
 #include <utility>
@@ -11,6 +12,8 @@
 #include <QDebug>
 
 #include "Settings.h"
+
+constexpr int NOTIFY_INTERVAL_MS = 5;
 
 AudioOutputWorker::AudioOutputWorker(std::unique_ptr<QIODevice> io_device, QObject* parent)
     : QObject(parent), m_io_device(std::move(io_device))
@@ -34,11 +37,16 @@ void AudioOutputWorker::Initialize()
     }
 
     QAudioFormat float_format(m_audio_file->GetPCMFormat());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    float_format.setSampleFormat(QAudioFormat::SampleFormat::Float);
+#else
     float_format.setSampleSize(32);
     float_format.setSampleType(QAudioFormat::SampleType::Float);
+#endif
 
-    m_audio_output = std::make_unique<QAudioOutput>(float_format, this);
-    m_audio_output->setNotifyInterval(10);
+    m_audio_sink = std::make_unique<QAudioSink>(float_format, this);
+    m_notify_timer = std::make_unique<QTimer>();
+    m_notify_timer->setSingleShot(true);
 
     m_stretcher_float_buffers.resize(float_format.channelCount());
     m_stretcher_float_buffers_pointers.resize(float_format.channelCount());
@@ -58,28 +66,27 @@ void AudioOutputWorker::Initialize()
     // Apparently, the recursive handling of events causes Qt to attempt to lock
     // a mutex it already holds a lock on, hanging the thread.
     // Making the connection be queued fixes this.
-    connect(m_audio_output.get(), &QAudioOutput::stateChanged, this,
+    connect(m_audio_sink.get(), &QAudioSink::stateChanged, this,
             &AudioOutputWorker::OnStateChanged, Qt::ConnectionType::QueuedConnection);
-    connect(m_audio_output.get(), &QAudioOutput::notify, this,
-            &AudioOutputWorker::OnNotify, Qt::ConnectionType::QueuedConnection);
+
+    connect(m_notify_timer.get(), &QTimer::timeout, this, &AudioOutputWorker::OnNotify);
 
     emit LoadFinished(QString());
 }
 
 void AudioOutputWorker::Play()
 {
-    if (m_audio_output->state() == QAudio::State::IdleState)
+    if (m_audio_sink->state() == QAudio::State::IdleState)
     {
         // "idle state" means the audio output ran out of samples to play.
         // In general this will immediately be resolved by pushing more samples
         // in the state-change callback, but there can be edge cases where this
         // does not happen. Pushing more samples should make the "Play" button
         // useful here.
-        PushSamplesToOutput();
     }
-    else if (m_audio_output->state() != QAudio::State::StoppedState)
+    else if (m_audio_sink->state() != QAudio::State::StoppedState)
     {
-        m_audio_output->resume();
+        m_audio_sink->resume();
     }
     else
     {
@@ -88,9 +95,10 @@ void AudioOutputWorker::Play()
         m_last_seek_offset = 0;
         m_last_speed_change_offset = 0;
 
-        m_output_buffer = m_audio_output->start();
-        PushSamplesToOutput();
+        m_output_buffer = m_audio_sink->start();
     }
+
+    PushSamplesToOutput();
 }
 
 void AudioOutputWorker::Seek(std::chrono::microseconds to)
@@ -101,19 +109,19 @@ void AudioOutputWorker::Seek(std::chrono::microseconds to)
     m_current_offset = offset;
     m_last_seek_offset = offset;
 
-    // Make sure to emit at least one TimeUpdated after seeking. OnNotify won't do it when suspended
+    // Make sure to emit at least one TimeUpdated after seeking. UpdateTime won't do it when suspended
     emit TimeUpdated(DurationForBytes(offset), m_audio_file->GetDuration());
 }
 
 void AudioOutputWorker::Pause()
 {
-    m_audio_output->suspend();
+    m_audio_sink->suspend();
 }
 
 void AudioOutputWorker::Stop()
 {
-    m_audio_output->stop();
-    m_audio_output->reset();
+    m_audio_sink->stop();
+    m_audio_sink->reset();
     m_output_buffer = nullptr;
     m_stretcher->reset();
 }
@@ -173,8 +181,13 @@ bool AudioOutputWorker::PushSamplesToStretcher()
     }
 
     const size_t bytes_per_sample = bytes_per_frame / m_stretcher_float_buffers.size();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    Q_ASSERT(bytes_per_sample == 2 &&
+             m_audio_file->GetPCMFormat().sampleFormat() == QAudioFormat::SampleFormat::Int16);
+#else
     Q_ASSERT(bytes_per_sample == 2 &&
              m_audio_file->GetPCMFormat().sampleType() == QAudioFormat::SampleType::SignedInt);
+#endif
     SeparateChannels(reinterpret_cast<const int16_t*>(audio_buffer.data() + m_current_offset),
                      &m_stretcher_float_buffers);
 
@@ -194,8 +207,8 @@ void AudioOutputWorker::PushSamplesToOutput()
 
     do
     {
-        const size_t bytes_per_frame = m_audio_output->format().bytesPerFrame();
-        size_t frames = std::min<size_t>(m_audio_output->bytesFree() / bytes_per_frame,
+        const size_t bytes_per_frame = m_audio_sink->format().bytesPerFrame();
+        size_t frames = std::min<size_t>(m_audio_sink->bytesFree() / bytes_per_frame,
                                          m_stretcher->available());
         if (frames == 0)
             continue;
@@ -214,10 +227,12 @@ void AudioOutputWorker::PushSamplesToOutput()
         InterleaveChannels(m_stretcher_float_buffers, reinterpret_cast<float*>(m_stretcher_buffer.data()));
 
         m_output_buffer->write(m_stretcher_buffer.data(), m_stretcher_buffer.size());
-    } while (m_audio_output->bytesFree() && PushSamplesToStretcher());
+    } while (m_audio_sink->bytesFree() && PushSamplesToStretcher());
 
     if (m_current_offset == m_audio_file->GetPCMBuffer()->size())
         Stop();
+
+    UpdateTime();
 }
 
 std::chrono::microseconds AudioOutputWorker::DurationForBytes(qint32 bytes)
@@ -228,13 +243,18 @@ std::chrono::microseconds AudioOutputWorker::DurationForBytes(qint32 bytes)
 
 void AudioOutputWorker::OnNotify()
 {
-    const qint64 stretcher_latency_us = m_audio_output->format().durationForFrames(
+    PushSamplesToOutput();
+}
+
+void AudioOutputWorker::UpdateTime()
+{
+    const qint64 stretcher_latency_us = m_audio_sink->format().durationForFrames(
             static_cast<qint32>(m_stretcher->getLatency()));
     const std::chrono::milliseconds setting_latency(
             Settings::audio_latency.Get() - Settings::video_latency.Get());
 
     const std::chrono::microseconds time = DurationForBytes(m_start_offset) - setting_latency +
-            std::chrono::microseconds(m_audio_output->processedUSecs() - stretcher_latency_us);
+            std::chrono::microseconds(m_audio_sink->processedUSecs() - stretcher_latency_us);
 
     const std::chrono::microseconds last_speed_change = DurationForBytes(m_last_speed_change_offset);
     const std::chrono::microseconds scaled_time = last_speed_change +
@@ -245,19 +265,22 @@ void AudioOutputWorker::OnNotify()
 
     emit TimeUpdated(std::max(scaled_time, last_seek), m_audio_file->GetDuration());
 
-    PushSamplesToOutput();
+    if (m_audio_sink->state() == QAudio::State::ActiveState)
+        m_notify_timer->start(std::chrono::milliseconds(NOTIFY_INTERVAL_MS));
 }
 
 void AudioOutputWorker::OnStateChanged(QAudio::State state)
 {
-#define CASE(n) case QAudio::State::n: qDebug() << "QAudioOutput state change:" << #n; break
+#define CASE(n) case QAudio::State::n: qDebug() << "QAudioSink state change:" << #n; break
     switch (state)
     {
         CASE(IdleState);
         CASE(ActiveState);
         CASE(StoppedState);
         CASE(SuspendedState);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
         CASE(InterruptedState);
+#endif
     }
 #undef CASE
 
@@ -268,7 +291,7 @@ void AudioOutputWorker::OnStateChanged(QAudio::State state)
     {
         qInfo() << "Audio playback buffer underrun, pushing more samples.";
         PushSamplesToOutput();
-        state = m_audio_output->state(); // hopefully it's now Active again
+        state = m_audio_sink->state(); // hopefully it's now Active again
     }
 
     PlaybackState simplified_state;
@@ -278,7 +301,9 @@ void AudioOutputWorker::OnStateChanged(QAudio::State state)
         simplified_state = PlaybackState::Playing;
         break;
     case QAudio::State::SuspendedState:
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     case QAudio::State::InterruptedState:
+#endif
     case QAudio::State::IdleState:   // Buffer underrun that wasn't fixed above
         simplified_state = PlaybackState::Paused;
         break;

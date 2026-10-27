@@ -16,9 +16,14 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QString>
-#include <QTextCodec>
 #include <QTextStream>
 #include <QVBoxLayout>
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QStringConverter>
+#else
+#include <QTextCodec>
+#endif
 
 #include "Settings.h"
 
@@ -101,7 +106,11 @@ void AboutDialog::OnCurrentIndexChanged(int index)
         return;
 
     QTextStream stream(&file);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    stream.setEncoding(QStringConverter::Utf8);
+#else
     stream.setCodec(QTextCodec::codecForName("UTF-8"));
+#endif
 
     QChar comment_char('\0');
     bool first_line = true;
@@ -133,7 +142,7 @@ void AboutDialog::OnCurrentIndexChanged(int index)
             if (begin == end && first_line)
                 continue;
 
-            text += line.midRef(begin, end - begin);
+            text += line.mid(begin, end - begin);
         }
         else
         {
@@ -187,7 +196,7 @@ void AboutDialog::PopulateComboBox()
     for (const Pair& license : licenses)
     {
         m_combo_box->addItem(license.first, license.second);
-        if (license.first.startsWith(QLatin1Literal("GNU General Public License")))
+        if (license.first.startsWith(QStringLiteral("GNU General Public License")))
             m_combo_box->setCurrentIndex(m_combo_box->count() - 1);
     }
 }

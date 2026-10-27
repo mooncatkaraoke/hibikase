@@ -131,12 +131,6 @@ struct Syllable
             Add(c);
     }
 
-    Syllable(const QStringRef& text)
-    {
-        for (QChar c : text)
-            Add(c);
-    }
-
     QString GetText() const
     {
         return initials + medials + finals;
@@ -306,7 +300,7 @@ static void ElideCluster(const Syllable& syllable, QString* finals, const Syllab
     finals->remove(remove_first ? 0 : 1, 1);
 }
 
-static void AssimilateL(QCharRef final, QCharRef initial)
+static void AssimilateL(QChar final, QChar initial)
 {
     if (final == QChar(u'ᆯ') && initial == QChar(u'ᄂ'))
         initial = QChar(u'ᄅ');
@@ -316,7 +310,7 @@ static void AssimilateL(QCharRef final, QCharRef initial)
         initial = QChar(u'ᄂ');
 }
 
-static void AssimilateNasal(QCharRef final, QCharRef initial)
+static void AssimilateNasal(QChar final, QChar initial)
 {
     static const QHash<QChar, QChar> NASALIZATION = {
         {QChar(u'ᆨ'), QChar(u'ᆼ')},
@@ -353,8 +347,8 @@ static QString RomanizeHangul(const Syllable& syllable, Syllable* next_syllable)
     ElideCluster(syllable, &finals, *next_syllable);
     if (!finals.isEmpty() && !next_syllable->initials.isEmpty())
     {
-        QCharRef last_final = finals[finals.size() - 1];
-        QCharRef first_initial = next_syllable->initials[0];
+        QChar last_final = finals[finals.size() - 1];
+        QChar first_initial = next_syllable->initials[0];
         AssimilateL(last_final, first_initial);
         AssimilateNasal(last_final, first_initial);
     }
@@ -410,7 +404,7 @@ static QString RomanizeHangul(const QString& text, QString* next_text)
         Syllable syllable;
 
         if (is_hangul)
-            syllable = Syllable(text.midRef(i, syllable_end - i));
+            syllable = Syllable(text.mid(i, syllable_end - i));
 
         result += RomanizeHangul(prev_syllable, &syllable);
         prev_syllable = syllable;
@@ -427,7 +421,7 @@ static QString RomanizeHangul(const QString& text, QString* next_text)
     if (IsHangulJamo(*next_text, 0))
     {
         next_syllable_end = FindHangulSyllableEnd(*next_text, 0);
-        next_syllable = Syllable(next_text->leftRef(next_syllable_end));
+        next_syllable = Syllable(next_text->left(next_syllable_end));
     }
 
     result += RomanizeHangul(prev_syllable, &next_syllable);

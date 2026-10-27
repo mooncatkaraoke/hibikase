@@ -5,7 +5,12 @@
 #include <QByteArray>
 #include <QSettings>
 #include <QString>
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QStringConverter>
+#else
 #include <QTextCodec>
+#endif
 
 template <typename T>
 class Setting;
@@ -18,8 +23,13 @@ class Settings
 public:
     static QString GetDataPath();
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    static QStringDecoder GetLoadCodec(const QByteArray& data);
+    static QStringEncoder GetSaveCodec();
+#else
     static QTextCodec* GetLoadCodec(const QByteArray& data);
     static QTextCodec* GetSaveCodec();
+#endif
 
     static Setting<qreal> timing_text_font_size;
     static Setting<qreal> raw_font_size;

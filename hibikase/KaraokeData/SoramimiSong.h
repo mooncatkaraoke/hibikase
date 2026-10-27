@@ -117,7 +117,7 @@ public:
     bool SupportsPositionConversion() const override;
     SongPosition PositionFromRaw(int raw_position) const override;
     int PositionToRaw(SongPosition position) const override;
-    void UpdateRawText(int position, int chars_to_remove, QStringRef replace_with) override;
+    void UpdateRawText(int position, int chars_to_remove, QString replace_with) override;
 
 private:
     SongPosition RawPositionFromRaw(int raw_position) const;

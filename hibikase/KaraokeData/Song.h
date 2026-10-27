@@ -144,7 +144,7 @@ public:
         (void)position;
         throw not_supported;
     }
-    virtual void UpdateRawText(int position, int chars_to_remove, QStringRef replace_with)
+    virtual void UpdateRawText(int position, int chars_to_remove, QString replace_with)
     {
         (void)position;
         (void)chars_to_remove;

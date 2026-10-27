@@ -37,9 +37,9 @@ static void ParseNotes(const QJsonArray& notes, const TempoMap& tempo_map, qint6
     auto& syllables = song->m_lines.back()->m_syllables;
     for (const auto& note : notes)
     {
-        const QString lyric(note["lyrics"].toString());
-        const qint64 onset = ToLongLong(note["onset"]);
-        const qint64 duration = ToLongLong(note["duration"]);
+        const QString lyric(note[QStringLiteral("lyrics")].toString());
+        const qint64 onset = ToLongLong(note[QStringLiteral("onset")]);
+        const qint64 duration = ToLongLong(note[QStringLiteral("duration")]);
 
         const Centiseconds start = std::chrono::duration_cast<Centiseconds>(
             tempo_map.TicksToTime(tick_offset + onset));
@@ -58,7 +58,8 @@ std::unique_ptr<Song> ParseSvp(const QByteArray& data)
 
     const QJsonObject root = json.object();
 
-    const QJsonValue sample_rate_value = root["renderConfig"]["sampleRate"];
+    const QJsonValue sample_rate_value =
+            root[QStringLiteral("renderConfig")][QStringLiteral("sampleRate")];
     if (!sample_rate_value.isDouble())
         return nullptr;
     const qint64 sample_rate = ToLongLong(sample_rate_value);
@@ -66,11 +67,11 @@ std::unique_ptr<Song> ParseSvp(const QByteArray& data)
         return nullptr;
 
     TempoMap tempo_map;
-    const QJsonArray tempo = root["time"]["tempo"].toArray();
+    const QJsonArray tempo = root[QStringLiteral("time")][QStringLiteral("tempo")].toArray();
     for (const auto& tempo_entry : tempo)
     {
-        const QJsonValue position = tempo_entry["position"];
-        const QJsonValue bpm = tempo_entry["bpm"];
+        const QJsonValue position = tempo_entry[QStringLiteral("position")];
+        const QJsonValue bpm = tempo_entry[QStringLiteral("bpm")];
         if (position.isDouble() && bpm.isDouble())
         {
             const DoubleCentiseconds one_minute = std::chrono::minutes(1);
@@ -83,30 +84,31 @@ std::unique_ptr<Song> ParseSvp(const QByteArray& data)
         return nullptr;
 
     std::unordered_map<QString, QJsonArray> library_notes;
-    const QJsonArray library = root["library"].toArray();
+    const QJsonArray library = root[QStringLiteral("library")].toArray();
     for (const auto& library_entry : library)
     {
-        const QJsonValue uuid = library_entry["uuid"];
+        const QJsonValue uuid = library_entry[QStringLiteral("uuid")];
         if (uuid.isString())
-            library_notes[uuid.toString()] = library_entry["notes"].toArray();
+            library_notes[uuid.toString()] = library_entry[QStringLiteral("notes")].toArray();
     }
 
     std::unique_ptr<ReadOnlySong> song = nullptr;
-    const QJsonArray tracks = root["tracks"].toArray();
+    const QJsonArray tracks = root[QStringLiteral("tracks")].toArray();
     for (const auto& track : tracks)
     {
         if (!song)
             song = std::make_unique<ReadOnlySong>();
 
-        const qint64 blick_absolute_begin = ToLongLong(track["mainRef"]["blickAbsoluteBegin"]);
-        const QJsonArray notes = track["mainGroup"]["notes"].toArray();
+        const qint64 blick_absolute_begin =
+                ToLongLong(track[QStringLiteral("mainRef")][QStringLiteral("blickAbsoluteBegin")]);
+        const QJsonArray notes = track[QStringLiteral("mainGroup")][QStringLiteral("notes")].toArray();
         ParseNotes(notes, tempo_map, blick_absolute_begin, song.get());
 
-        const QJsonArray groups = track["groups"].toArray();
+        const QJsonArray groups = track[QStringLiteral("groups")].toArray();
         for (const auto& group : groups)
         {
-            const QJsonValue group_id = group["groupID"];
-            const qint64 blick_absolute_begin = ToLongLong(group["blickAbsoluteBegin"]);
+            const QJsonValue group_id = group[QStringLiteral("groupID")];
+            const qint64 blick_absolute_begin = ToLongLong(group[QStringLiteral("blickAbsoluteBegin")]);
             if (group_id.isString())
             {
                 const auto it = library_notes.find(group_id.toString());

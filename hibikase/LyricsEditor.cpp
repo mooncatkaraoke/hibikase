@@ -149,7 +149,11 @@ LyricsEditor::LyricsEditor(QWidget* parent) : QWidget(parent)
     SetMode(Mode::Text);
 
     QVBoxLayout* main_layout = new QVBoxLayout(this);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    main_layout->setContentsMargins(0, 0, 0, 0);
+#else
     main_layout->setMargin(0);
+#endif
     main_layout->addWidget(m_raw_text_edit);
     main_layout->addWidget(m_rich_text_edit);
 
@@ -388,7 +392,7 @@ void LyricsEditor::OnRawContentsChange(int position, int chars_removed, int char
 
     m_raw_updates_disabled = true;
     m_song_ref->UpdateRawText(position, chars_removed,
-                              m_raw_text_edit->toPlainText().midRef(position, chars_added));
+                              m_raw_text_edit->toPlainText().mid(position, chars_added));
     m_raw_updates_disabled = false;
 }
 
