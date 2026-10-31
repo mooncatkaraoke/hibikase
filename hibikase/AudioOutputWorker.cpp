@@ -92,7 +92,7 @@ void AudioOutputWorker::Play()
     {
         m_start_offset = 0;
         m_current_offset = 0;
-        m_last_seek_offset = 0;
+        m_last_seek = {};
         m_last_speed_change_offset = 0;
 
         m_output_buffer = m_audio_sink->start();
@@ -107,7 +107,7 @@ void AudioOutputWorker::Seek(std::chrono::microseconds to)
     m_start_offset += static_cast<qint32>((offset - m_current_offset) *
                                           m_stretcher->getTimeRatio());
     m_current_offset = offset;
-    m_last_seek_offset = offset;
+    m_last_seek = to;
 
     // Make sure to emit at least one TimeUpdated after seeking. UpdateTime won't do it when suspended
     emit TimeUpdated(DurationForBytes(offset), m_audio_file->GetDuration());
@@ -261,9 +261,7 @@ void AudioOutputWorker::UpdateTime()
             std::chrono::microseconds(static_cast<long long>(
                     (time - last_speed_change).count() / m_stretcher->getTimeRatio()));
 
-    const std::chrono::microseconds last_seek = DurationForBytes(m_last_seek_offset);
-
-    emit TimeUpdated(std::max(scaled_time, last_seek), m_audio_file->GetDuration());
+    emit TimeUpdated(std::max(scaled_time, m_last_seek), m_audio_file->GetDuration());
 
     if (m_audio_sink->state() == QAudio::State::ActiveState)
         m_notify_timer->start(std::chrono::milliseconds(NOTIFY_INTERVAL_MS));

@@ -71,7 +71,7 @@ private:
     QIODevice* m_output_buffer = nullptr;
     qint32 m_start_offset;
     qint32 m_current_offset;
-    qint32 m_last_seek_offset;
+    std::chrono::microseconds m_last_seek;
     qint32 m_last_speed_change_offset;
 };
 
