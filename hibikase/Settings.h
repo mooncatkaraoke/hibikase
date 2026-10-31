@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include <atomic>
+#include <functional>
+
 #include <QByteArray>
 #include <QSettings>
 #include <QString>
@@ -65,14 +68,14 @@ public:
 
     T Get() const
     {
-        return m_cached_value;
+        return m_cached_value.load(std::memory_order_relaxed);
     }
 
     void Set(T value)
     {
         Settings::GetQSettings()->setValue(name, value);
 
-        m_cached_value = value;
+        m_cached_value.store(value, std::memory_order_relaxed);
 
         if (m_callback)
             m_callback(value);
@@ -94,5 +97,5 @@ public:
 
 private:
     std::function<void(T)> m_callback;
-    T m_cached_value;
+    std::atomic<T> m_cached_value;
 };
