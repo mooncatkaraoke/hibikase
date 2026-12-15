@@ -16,11 +16,7 @@ TempoMap::TempoMap() = default;
 
 void TempoMap::AddTempoEntry(qint64 start_ticks, DoubleCentiseconds tick_duration)
 {
-    TempoEntry entry{
-        .tick_duration = tick_duration,
-        .start_time = TicksToTime(start_ticks),
-        .start_ticks = start_ticks,
-    };
+    TempoEntry entry{tick_duration, TicksToTime(start_ticks), start_ticks};
 
     if (m_tempo_map.empty())
     {
